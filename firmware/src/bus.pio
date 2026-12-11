@@ -1,0 +1,149 @@
+; bus.pio - Ultraboost CPC bus: upper ROM emulation + I/O decode
+;
+; Three PIO blocks (see README "Bus engine"):
+;   PIO0 (GPIOBASE 0)  rom_addr, data_drive   - owns D0-D7
+;   PIO1 (GPIOBASE 16) io_strobe, romdis, wr_strobe - sees A14, A15, /IORQ, /RD, /WR; owns ROMDIS
+;   PIO2 (GPIOBASE 0)  io_read_addr, io_rec, wr_rec  - sees A0-A13 (and D0-D7) for a record
+; PIO1 signals PIO0 with "irq prev" and PIO2 with "irq next" (RP2350 only).
+;
+; IRQ flags:
+;   PIO0 flag 2 : release D0-D7 (rom_addr: /ROMEN high, io_strobe: end of a read)
+;   PIO2 flag 0 : io_rec, take a record now
+;   PIO2 flag 1 : io_read_addr, an I/O read with A15 = A14 = 1 has started
+;   PIO2 flag 3 : wr_rec, a write (memory or I/O) is happening: take a record now
+;
+; Lower-ring pin indexes (GPIOBASE 0): A0 = 29, A3..A13 = 0..10, /ROMEN = 11, ROMDIS = 20,
+; D0 = 21. With IN_BASE = A0 (29), "in pins, 14" gives A0..A13 and pin 14 is /ROMEN.
+
+; ---------------------------------------------------------------- PIO0
+; IN_BASE = A0 (GPIO29), JMP_PIN = ROMDIS (GPIO20). ISR shifts left, autopush at 32.
+; X = (16 KB aligned SRAM address of the selected card ROM) >> 14, or 0 = no card ROM.
+; Core 1 puts a new X in the TX FIFO; "pull noblock" keeps the old X when the FIFO is empty.
+.program rom_addr
+.pio_version 1
+.wrap_target
+top:
+    wait 0 pin 14           ; /ROMEN low: the Gate Array reads ROM
+    pull noblock
+    mov x, osr
+    jmp !x skip             ; no card ROM selected
+    jmp pin serve           ; ROMDIS high = our ROM and A15 = 1 -> upper ROM read
+skip:
+    wait 1 pin 14
+    jmp top
+serve:
+    in x, 18
+    in pins, 14             ; autopush: ROM byte address -> DMA E -> DMA F -> data_drive
+    wait 1 pin 14           ; /ROMEN high: cycle over
+    irq set 2               ; data_drive: release the bus
+.wrap
+
+; OUT_BASE = D0 (GPIO21), 8 pins. OSR shifts right, no autopull.
+; Takes one byte (from the ROM DMA or the I/O DMA), drives it until IRQ 2.
+.program data_drive
+.pio_version 1
+.wrap_target
+    pull block
+    out pins, 8
+    mov osr, ~null
+    out pindirs, 8          ; drive D0-D7
+    irq clear 2             ; drop a stale flag from a read that was not ours
+    wait 1 irq 2
+    mov osr, null
+    out pindirs, 8          ; release
+.wrap
+
+; ---------------------------------------------------------------- PIO1
+; IN_BASE = A14 (GPIO32): pin 0 = A14, 1 = A15, 2 = /IORQ, 3 = /RD, 4 = /WR.
+; OSR shifts right. ISR: push by hand. Pushes one tag per io_rec record: 0 = write, ~0 = read.
+; Only I/O cycles with A15 = A14 = 1 are passed on (ROM select &DFxx, ours &FFxx, ...).
+.program io_strobe
+.pio_version 1
+.wrap_target
+idle:
+    wait 1 pin 2
+    wait 0 pin 2            ; /IORQ low
+    mov osr, ~pins
+    out x, 2                ; ~A14, ~A15
+    jmp x-- idle            ; not both high: Gate Array, CRTC, ... not ours
+poll:
+    mov osr, pins
+    out null, 2
+    out x, 1                ; /IORQ
+    jmp x-- idle            ; high again with no strobe: interrupt acknowledge
+    out x, 1                ; /RD
+    jmp !x is_read
+    out x, 1                ; /WR
+    jmp x-- poll
+    mov isr, null           ; write: tag 0
+    push noblock
+    irq next set 0          ; io_rec: sample now (data is valid while /WR is low)
+    jmp idle
+is_read:
+    irq next set 1          ; io_read_addr: serve it if the port is ours
+    wait 1 pin 2            ; /IORQ high: the Z80 has the byte
+    irq prev set 2          ; data_drive: release
+    mov isr, ~null          ; read: tag ~0
+    push noblock
+    irq next set 0          ; io_rec: sample now (the address is held until the next T1)
+.wrap
+
+; IN_BASE = A15 (GPIO33), OUT_BASE = ROMDIS (GPIO20), 1 pin. Output latch preset to 1.
+; Runs only while a card ROM is selected (bus_select_rom starts it, and stops it with ROMDIS
+; released): ROMDIS is driven high while A15 = 1, otherwise released (CPC pull-down).
+.program romdis
+.pio_version 1
+.wrap_target
+    mov pindirs, pins       ; pindir = A15
+.wrap
+
+; IN_BASE = A14 (GPIO32): pin 0 = A14, 1 = A15, 2 = /IORQ, 4 = /WR. ISR shifts left, autopush at 3.
+; Every Z80 write, memory or I/O (the CPC's screen copy, cpcvid.c): wr_rec samples A0-A13 and
+; D0-D7 (both valid while /WR is low), and A14, A15 and /IORQ (high: a memory write) are pushed.
+; Entry k of the two rings is one write.
+.program wr_strobe
+.pio_version 1
+.wrap_target
+    wait 1 pin 4            ; /WR high
+    wait 0 pin 4            ; /WR low: a write
+    irq next set 3          ; wr_rec: sample now
+    in pins, 3              ; autopush: A14, A15, /IORQ
+.wrap
+
+; ---------------------------------------------------------------- PIO2
+; IN_BASE = A0 (GPIO29). ISR shifts left, autopush at 32. Y = io_read_table >> 8.
+; Decoded range: &FF40-&FF7F (A15, A14 checked by io_strobe; here A13..A8 = 1, A7 = 0, A6 = 1).
+.program io_read_addr
+.pio_version 1
+    pull block
+    mov y, osr
+.wrap_target
+top:
+    wait 1 irq 1
+    mov osr, ~pins          ; inverted: a match is a zero
+    out null, 6             ; A0..A5
+    out x, 1                ; ~A6
+    jmp x-- top             ; A6 = 0
+    out x, 1                ; ~A7
+    jmp !x top              ; A7 = 1
+    out x, 6                ; ~(A8..A13)
+    jmp x-- top
+    in y, 24
+    in pins, 8              ; autopush: &io_read_table[port] -> DMA A -> DMA B -> data_drive
+.wrap
+
+; IN_BASE = GPIO0. Autopush at 32. One raw sample of GPIO 0..31 per IRQ 0.
+.program io_rec
+.pio_version 1
+.wrap_target
+    wait 1 irq 0
+    in pins, 32
+.wrap
+
+; IN_BASE = GPIO0. Autopush at 32. One raw sample of GPIO 0..31 per IRQ 3 (wr_strobe).
+.program wr_rec
+.pio_version 1
+.wrap_target
+    wait 1 irq 3
+    in pins, 32
+.wrap

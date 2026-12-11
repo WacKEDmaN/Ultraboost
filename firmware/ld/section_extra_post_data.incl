@@ -1,0 +1,13 @@
+/* Ultraboost: the ROM slots in their own region (memory_extra.incl); not cleared at start-up
+   (rom.c fills them) */
+SECTIONS
+{
+    .ub_slots (NOLOAD) :
+    {
+        KEEP(*(.ub_slots*))
+    } > UB_SLOTS
+}
+
+    /* the V9990 and its tables are made on the heap at the start: with under this much the card
+       stops in safe mode (measured: 4960 bytes fail, 5776 do) */
+    ASSERT(__HeapLimit - __end__ >= 6144, "SRAM: too little heap left for the V9990 (6K)")

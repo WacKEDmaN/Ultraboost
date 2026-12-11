@@ -1,0 +1,3 @@
+(version 1)
+(rule "one spoke is enough (the inner planes connect these pads too)"
+	(constraint thermal_spoke_count (min 1)))

@@ -1,0 +1,34 @@
+# The repository is public, so this is an allow list: everything is left out
+# unless it is named here. A new top-level folder needs its own line.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/ultraboost_pcb_render.png
+!/demos_basic.png
+!/demos_mc.png
+!/demos_vectors_before_after.png
+!/firmware/
+!/cpc/
+!/hardware/
+
+# Built or downloaded again, not source
+/firmware/build*/
+/hardware/kicad/tools/
+/cpc/tools/rasm.exe
+/cpc/**/*.sym
+/cpc/asm/x.bin
+__pycache__/
+
+# KiCad's own history, window state and backups
+.history/
+*.kicad_prl
+*-backups/
+*.lck
+fp-info-cache
+
+# Never
+.env
+*.pem
+*.key
+.claude/

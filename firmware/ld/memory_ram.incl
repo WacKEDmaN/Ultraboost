@@ -1,0 +1,7 @@
+/* Ultraboost: the main RAM region stops short of the ROM slots (memory_extra.incl), which have a
+   fixed, 16K-aligned 48K at the top of SRAM: in .bss, their 16K alignment cost up to 16K of
+   padding wherever .data happened to end. */
+MEMORY
+{
+    RAM(rwx) : ORIGIN = 0x20000000, LENGTH = 0x74000
+}

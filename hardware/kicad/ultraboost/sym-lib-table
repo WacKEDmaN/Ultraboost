@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "ultraboost") (type "KiCad") (uri "${KIPRJMOD}/ultraboost.kicad_sym") (options "") (descr "Ultraboost card"))
+)

@@ -1,0 +1,6 @@
+/* Ultraboost: the card's three ROM slots (rom.c slot_mem, section .ub_slots): 16K each, 16K
+   aligned (the bus engine's ROM address is the slot's address >> 14 then A0-A13) */
+MEMORY
+{
+    UB_SLOTS(rw) : ORIGIN = 0x20074000, LENGTH = 0xC000
+}
