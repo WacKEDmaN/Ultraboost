@@ -448,12 +448,12 @@ hardware\tools\ubcon.ps1 -List            # the serial ports, and the RP2350 dri
 | `v9990` | the V9990's registers |
 | `i2cscan` | what answers on J4 |
 | `psram` | tests the top 1 MB of the PSRAM (put back afterwards) |
-| `screen n [o]` | what the HDMI output shows: 0 the V9990, 1 the CPC's screen; o: 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a short blanking (267 MHz, not 372), 5 1280x720 at 60 Hz; no o: as it is |
+| `screen n [o]` | what the HDMI output shows: 0 the V9990, 1 the CPC's screen; o: 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a short blanking (267 MHz, not 372), 5 1280x720 at 60 Hz, 6 720x576 at 60 Hz, 7 is 4 at 60 Hz; no o: as it is |
 | `aspect s [save]` | the picture's shape: 0 4:3 at the full height, 1 16:9 at the full width, 2 exact dots; `save` keeps it and the output in flash for every start |
 | `cfg [n v]` / `cfg save` | the card's settings (`\|CFG`): 0 output, 1 shape, 2 starts as, 3 the logo; `save` keeps them |
 | `gfxtest n` | the V9990 with a colour picture, 1-6 (`hardware/test_screens/test_screens.png`) |
 | `dviwatch` | since the last `dviwatch`: how low the HDMI's queue got (under 3 words: the picture is about to break up) and the pictures' times |
-| `cpctest` | draws a test picture through the CPC screen copy, as a CPC's writes would (inks, mode 1, four bars and a grid), for a bare module; ignores /RESET from then |
+| `cpctest` | draws a test picture through the CPC screen copy, as a CPC's writes would (inks, mode 1, four bars and a grid), for a bare module; ignores /RESET from then. `cpctest 2`: a full overscan screen (48 x 34 characters) with a red frame on its outermost dots. `cpctest 3` (after `cpctest`): a bar that moves a byte each CPC frame |
 | `cpctime` | how long the CPC picture's lines take to draw, in each mode (and how much of it is reading the copy in PSRAM) |
 | `dvistat` | the HDMI scan-out over a second: pictures a second, the last one's time, restarts after losing step, the interrupt's share of core 0 and the CPC lines drawn in it |
 | `dvitest [n]` | a still test picture written once that nothing redraws: 1 bars, steps and fine stripes, 2 plain grey, 0 off. What still flickers or sparkles in it is the signal (wiring, cable, power), not the firmware |

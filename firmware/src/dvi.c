@@ -68,6 +68,8 @@ static const timing_t timing[DVI_OUTPUTS] = {
     { 1280, 440, 40, 220, 720, 5, 5, 20, 1488, 4, 1, 1, 1, 19960 },  // 1280x720 50 Hz (CEA-861 VIC 19), 74.4 MHz (74.25): 372 MHz
     { 1280, 48, 32, 80, 720, 3, 5, 13, 1068, 4, 1, 1, 0, 19982 },  // 1280x720 50 Hz, reduced blanking, 53.4 MHz: 267 MHz
     { 1280, 110, 40, 220, 720, 5, 5, 20, 1488, 4, 1, 1, 1, 16633 },  // 1280x720 60 Hz (CEA-861 VIC 4), 74.4 MHz (74.25): 372 MHz
+    { 720, 24, 72, 96, 576, 1, 3, 17, 1308, 4, 2, 0, 1, 16650 },   // 720x576 60 Hz (GTF), 32.7 MHz: 163.5 MHz
+    { 1280, 48, 32, 80, 720, 3, 5, 13, 960, 3, 1, 1, 0, 16673 },   // 1280x720 60 Hz, reduced blanking, 64 MHz: 320 MHz
 };
 #define SYNC_WORDS 8                            // an active line's blanking and syncs (syncs())
 static uint8_t fb_hx = 1;                       // the V9990's 640 dots across: 1 as they are, 2 twice each (1280), 3 three for two (960),
@@ -76,6 +78,7 @@ static uint16_t fb_h = 480;                     // its 240 rows' output lines (a
 static uint8_t shape;                           // cpcvid_shape in use
 static uint16_t cpc_tall;                       // 0, or the output's lines the whole CPC picture fills, cpc_w dots wide
 static uint16_t cpc_rows = 288;                 // the CPC lines in a picture
+static bool cpc_fit;                            // all of it made to fit a smaller output (dvi_cpc_fit)
 
 static uint8_t framebuf[DVI_FB_WIDTH * DVI_FB_HEIGHT] __attribute__((aligned(4)));
 
@@ -115,6 +118,13 @@ static uint32_t l_black[BLACK_WORDS], n_black;
 #define CPC_LINE_WORDS (SYNC_WORDS + 2 + 1 + 1280 + 2)
 static uint32_t *const __not_in_flash("l_cpc") l_cpc[2] =   // (the interrupt runs while the flash is written)
     { (uint32_t *)framebuf, (uint32_t *)framebuf + CPC_LINE_WORDS };
+#define CPC_LINE3_WORDS (2 * CPC_LINE_WORDS / 3)
+_Static_assert(CPC_LINE3_WORDS >= SYNC_WORDS + 2 + 1 + CPCVID_W, "three line buffers in the two's place");
+// Two of them; but three at 640x480 when all of it is shown, where a CPC line may have only one of
+// the output's (too short a time to draw the next): the next two are drawn ahead
+static inline uint32_t *cpc_buf(int r) {
+    return cpc_fit && cpc_tall ? l_cpc[0] + (unsigned)r % 3u * CPC_LINE3_WORDS : l_cpc[r & 1];
+}
 static uint32_t n_cpc, cpc_data;                // cpc_data: where the dots go in it
 static uint16_t cpc_w, cpc_x0;                  // the CPC dots shown and the first
 static int cpc_y0;                              // the CPC line on the output's first pair (< 0: border above)
@@ -171,9 +181,9 @@ static void build_lists(const timing_t *t) {
     *p++ = HSTX_CMD_TMDS_REPEAT | t->ha;       // black all across
     *p++ = 0;
     n_black = SYNC_WORDS + 2;
-    // the CPC's 720 x 288 (each line twice): all of it, in a border if the output is bigger; or
-    // the middle of it (640 x 240)
-    const int cw = dvi_cpc_width(out, shape);   // (or at 1280x720 all of it, as high as the output)
+    // the CPC's 768 x 288 (each line twice): all of it, in a border if the output is bigger; or
+    // the middle of it (720 x 288, 640 x 240), or all of it made to fit that
+    const int cw = cpc_fit && out == 1 ? t->ha : dvi_cpc_width(out, shape);   // (or at 1280x720 all of it, as high as the output)
     cpc_tall = cw ? t->va : 0; cpc_rows = cw ? CPCVID_H : t->va / 2;
     cpc_w = t->ha < CPCVID_W ? t->ha : CPCVID_W;
     cpc_x0 = (uint16_t)((CPCVID_W - cpc_w) / 2);
@@ -183,11 +193,11 @@ static void build_lists(const timing_t *t) {
 }
 static void cpc_heads(const timing_t *t) {      // the CPC's line buffers' heads (once lent them)
     const unsigned bx = (t->ha - cpc_w) / 2;
-    for (int b = 0; b < 2; b++) {
-        uint32_t *p = syncs(l_cpc[b], t);
+    for (int b = 0; b < (cpc_fit && cpc_tall ? 3 : 2); b++) {
+        uint32_t *const l = cpc_buf(b), *p = syncs(l, t);
         if (bx) { *p++ = HSTX_CMD_TMDS_REPEAT | bx; *p++ = 0; }
         *p++ = HSTX_CMD_TMDS | cpc_w;
-        cpc_data = (uint32_t)(p - l_cpc[b]);
+        cpc_data = (uint32_t)(p - l);
         p += cpc_w;
         if (bx) { *p++ = HSTX_CMD_TMDS_REPEAT | bx; *p++ = 0; }
     }
@@ -259,6 +269,7 @@ static inline int row_of(int y) {
     return y < 0 || y >= fb_h ? -1 : y * DVI_FB_HEIGHT / fb_h;
 }
 static int row_ready;                           // the last one drawn into its buffer (they only go up in a picture; -1 none yet)
+#define MEAN24(a, b) (((a) & (b)) + ((((a) ^ (b)) & 0xFEFEFEu) >> 1))   // of two at 24
 #define MEAN16(a, b) (((a) & (b)) + ((((a) ^ (b)) & 0x7BDEu) >> 1))   // of two dots at 15 bits
 // 640 dots to 720 or 800: after every fb_hx of them one more, the mean of the two it stands between
 // (whole words, the places they go to not aligned: the M33 takes that)
@@ -323,20 +334,34 @@ static void __not_in_flash_func(more_dots)(int row, uint32_t *d) {
 }
 static void __not_in_flash_func(prepare_pair)(uint p) {
     if (scr) {
-        uint32_t *d = l_cpc[p & 1] + cpc_data;
+        uint32_t *d = cpc_buf((int)p) + cpc_data;
         const int y = (int)p + cpc_y0;
         if (y < 0 || y >= CPCVID_H) { for (uint i = 0; i < cpc_w; i++) { d[i] = 0; __asm volatile("" ::: "memory"); } return; }   // (the border above and below; no memset: that is in flash, which may be being written)
         const uint32_t t = timer_hw->timerawl;
-        if (cpc_tall) {                         // its 720 dots drawn at the end of the buffer, then widened from its start
+        if (cpc_fit) {                          // its 768 dots, then in each 16 (or six) two made one: a pair that is one mode 1 dot
+            cpcvid_render_line(y, d, 0, CPCVID_W);
+            const uint32_t *q = d, *const e = d + CPCVID_W;
+            if (cpc_w == 720) {
+                d += 6; q += 6;
+                for (;;) {
+                    *d++ = MEAN24(q[0], q[1]); q += 2;
+                    if (e - q < 16) { while (q < e) *d++ = *q++; break; }
+                    for (int i = 0; i < 14; i += 2) { const uint32_t a = q[i], b = q[i + 1]; d[i] = a; d[i + 1] = b; }
+                    d += 14; q += 14;
+                }
+            } else for (; q < e; q += 6, d += 5) {
+                const uint32_t a = q[0], b = q[1], c = q[2], f = q[3], g = q[4], h = q[5];
+                d[0] = a; d[1] = b; d[2] = MEAN24(c, f); d[3] = g; d[4] = h;
+            }
+        } else if (cpc_tall) {                  // its 768 dots drawn at the end of the buffer, then widened from its start
             const uint32_t *q = d + cpc_w - CPCVID_W, *const e = d + cpc_w;
             cpcvid_render_line(y, d + cpc_w - CPCVID_W, 0, CPCVID_W);
-            if (cpc_w == 960) for (; d < e; d += 4, q += 3) {   // a b c -> a b bc c
-                const uint32_t a = q[0], b = q[1], c = q[2];
-                d[0] = a; d[1] = b; d[2] = (b & c) + (((b ^ c) & 0xFEFEFEu) >> 1); d[3] = c;
-            } else for (; d < e; d += 16, q += 9) {             // nine dots to sixteen: each twice but the fifth and ninth
-                const uint32_t q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3], q4 = q[4], q5 = q[5], q6 = q[6], q7 = q[7], q8 = q[8];
-                d[0] = q0; d[1] = q0; d[2] = q1; d[3] = q1; d[4] = q2; d[5] = q2; d[6] = q3; d[7] = q3; d[8] = q4;
-                d[9] = q5; d[10] = q5; d[11] = q6; d[12] = q6; d[13] = q7; d[14] = q7; d[15] = q8;
+            if (cpc_w == 960) for (; d < e; d += 5, q += 4) {   // a b c f -> a b bc c f
+                const uint32_t a = q[0], b = q[1], c = q[2], f = q[3];
+                d[0] = a; d[1] = b; d[2] = MEAN24(b, c); d[3] = c; d[4] = f;
+            } else for (; d < e; d += 5, q += 3) {              // a b c -> a aab b bcc c (aab: three parts a, one b)
+                const uint32_t a = q[0], b = q[1], c = q[2], ab = MEAN24(a, b), bc = MEAN24(b, c);
+                d[0] = a; d[1] = MEAN24(a, ab); d[2] = b; d[3] = MEAN24(bc, c); d[4] = c;
             }
         } else cpcvid_render_line(y, d, cpc_x0, cpc_w);
         dvi_line_us += timer_hw->timerawl - t; dvi_line_n++;
@@ -430,7 +455,7 @@ static void __not_in_flash_func(dma_irq)(void) {
     if (next == 0) { a = l_vblank; n = n_vblank; }
     else {
         const int r = row_of((int)next - 1);
-        if (scr) { a = l_cpc[r & 1]; n = n_cpc; }
+        if (scr) { a = cpc_buf(r); n = n_cpc; }
         else if (r < 0) { a = l_black; n = n_black; }
         else { a = l_fb[r & 1]; n = n_fb; }
     }
@@ -484,6 +509,13 @@ static void __not_in_flash_func(dma_irq)(void) {
             ch->read_addr = (uintptr_t)a;
             ch->transfer_count = n;
         }
+        const bool new_fit = hold || !new_scr ? cpc_fit : dvi_cpc_fit(out, shape, cpcvid_edges);
+        if (new_fit != cpc_fit) {               // the CPC's screen grew past the output, or is back inside it
+            busy_wait_us_32(4);
+            cpc_fit = new_fit;
+            build_lists(tm);
+            if (scr) { cpc_heads(tm); ch->read_addr = (uintptr_t)l_cpc[0]; ch->transfer_count = n_cpc; }
+        }
         if (new_scr != scr) {
             busy_wait_us_32(4);                 // (the last line's dots out of the FIFO: only blanking in it)
             scr = new_scr; set_format(scr); cpc_record(scr); if (!scr) blank_now();
@@ -507,6 +539,9 @@ static void __not_in_flash_func(dma_irq)(void) {
     if (next) {
         const int y = (int)next - 1, r = row_of(y);
         if (r > row_ready) { prepare_pair((uint)r); row_ready = r; }
+        else if (scr && cpc_fit && cpc_tall) {  // (three buffers: up to two ahead of the line going in now)
+            if (y && row_ready < row_of(y - 1) + 2 && row_ready + 1 < cpc_rows) prepare_pair((uint)++row_ready);
+        }
         else if (y && row_of(y - 1) == r) {
             const int k = r >= 0 ? r + 1 : y + 2 < tm->va && row_of(y + 2) == 0 ? 0 : -1;
             if (k > row_ready && k < (scr ? cpc_rows : DVI_FB_HEIGHT)) { prepare_pair((uint)k); row_ready = k; }
@@ -569,6 +604,7 @@ static void output_change(int o) {
     out = (uint8_t)o;
     tm_now = timing[out];
     shape = cpcvid_shape < 3 ? cpcvid_shape : 0;
+    cpc_fit = dvi_cpc_fit(out, shape, cpcvid_edges);
     set_clock(tm);
     build_lists(tm);
     pads_for(tm);

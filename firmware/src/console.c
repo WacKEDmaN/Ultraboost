@@ -481,8 +481,9 @@ static void cmd_help(void) {
            "  psram         test the top 1 MB of PSRAM (put back afterwards)\n"
            "  screen n [o]  the HDMI output shows n: 0 the V9990, 1 the CPC's screen; output o:\n"
            "                0 720x576 50 Hz, 1 640x480 60 Hz, 2 800x600 60 Hz, 3 1280x720 50 Hz,\n"
-           "                4 1280x720 50 Hz with a short blanking (a slower signal), 5 1280x720 60 Hz\n"
-           "  cpctest       a test picture through the CPC screen copy, as a CPC's writes would make\n"
+           "                4 1280x720 50 Hz with a short blanking (a slower signal), 5 1280x720 60 Hz,\n"
+           "                6 720x576 60 Hz, 7 is 4 at 60 Hz\n"
+           "  cpctest [2]   a test picture through the CPC screen copy, as a CPC's writes would make; 2: an overscan screen, 3: a moving bar\n"
            "                it (inks, mode 1, bars and a grid; /RESET ignored from then: a bare module)\n"
            "  cpctime       how long the CPC picture's lines take to draw (the newest frame)\n"
            "  wbench        the 3D world's commands timed (W_SKY, W_DRAW, W_MODEL)\n"
@@ -512,9 +513,14 @@ static void cmd_help(void) {
 
 // The CPC's screen copy fed as a CPC would: Gate Array inks, mode 1, bytes at &C000 (the
 // firmware's screen): four bars of pens 0-3, a grid of pen 3 every 8 lines and 4 bytes.
-static void cmd_cpctest(void) {
+static void cmd_cpctest(int which) {
     devices_ignore_reset = true;            // (a bare module's /RESET floats: it would reset it)
-    cpcvid_test_req = 1;                    // (core 1 writes it: the model is core 1's)
+    if (which == 3) {
+        cpcvid_test_req = 3;
+        printf("a bar moving a byte each CPC frame (after \"cpctest\"; \"cpctest\" again stops it)\n");
+        return;
+    }
+    cpcvid_test_req = which == 2 ? 2 : 1;                    // (core 1 writes it: the model is core 1's)
     const uint64_t t0 = time_us_64();
     while (cpcvid_test_req && time_us_64() - t0 < 500000) tight_loop_contents();
     printf("test picture written (\"screen 1\" to see it)\n");
@@ -639,7 +645,7 @@ static void cmd_vstress(int secs) {
 }
 
 static void cmd_cpctime(void) {
-    uint32_t *buf = (uint32_t *)copro_scratch();   // (a line's 720 dots)
+    uint32_t *buf = (uint32_t *)copro_scratch();   // (a line's 768 dots)
     uint32_t worst = 0;
     const uint64_t t0 = time_us_64();
     for (int y = 0; y < CPCVID_H; y++) {
@@ -738,7 +744,7 @@ static void run(char *cmd) {
         cpcvid_screen = n ? 1 : 0;
         const int oo = o ? atoi(o) : cpcvid_output;
         cpcvid_output = (uint8_t)(oo > 0 && oo < DVI_OUTPUTS ? oo : 0);
-        static const char *const out_name[DVI_OUTPUTS] = { "720x576 50 Hz", "640x480 60 Hz", "800x600 60 Hz", "1280x720 50 Hz", "1280x720 50 Hz, short blanking", "1280x720 60 Hz" };
+        static const char *const out_name[DVI_OUTPUTS] = { "720x576 50 Hz", "640x480 60 Hz", "800x600 60 Hz", "1280x720 50 Hz", "1280x720 50 Hz, short blanking", "1280x720 60 Hz", "720x576 60 Hz", "1280x720 60 Hz, short blanking" };
         printf("HDMI: %s, %s\n", cpcvid_screen ? "the CPC's screen" : "the V9990", out_name[cpcvid_output]);
     }
     else if (!strcmp(cmd, "aspect")) {          // aspect [0|1|2] [save]
@@ -761,7 +767,7 @@ static void run(char *cmd) {
         printf("0 output %d, 1 shape %d, 2 starts as %s, 3 logo %s; %s\n", copro_setting_get(0), copro_setting_get(1), copro_setting_get(2) == 2 ? "2 (the CPC, the V9990 when on)" : copro_setting_get(2) ? "1 (the CPC)" : "0 (the V9990)",
                copro_setting_get(3) ? "1 (on)" : "0 (off)", copro_setting_get(4) ? "all kept" : "not kept yet");
     }
-    else if (!strcmp(cmd, "cpctest")) cmd_cpctest();
+    else if (!strcmp(cmd, "cpctest")) cmd_cpctest(arg ? n : 1);
     else if (!strcmp(cmd, "cpctime")) cmd_cpctime();
     else if (!strcmp(cmd, "cpcvid")) {
         const cpcvid_stats_t s = cpcvid_stats;

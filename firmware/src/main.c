@@ -101,7 +101,7 @@ static void __not_in_flash_func(core1_bus_main)(void) {
             }
         }
         cv_feed();                      // the CPC's screen model
-        if (cpcvid_test_req) { cpcvid_test_picture(bus_now() - CV_LAG); cpcvid_test_req = 0; }
+        if (cpcvid_test_req) { cpcvid_test_picture(cpcvid_test_req, bus_now() - CV_LAG); if (cpcvid_test_req != 3) cpcvid_test_req = 0; }
         bus_poll();
         devices_poll();
         dvi_watch();                    // (the scan-out's health, whatever core 0 is doing: "dviwatch")

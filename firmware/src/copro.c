@@ -347,7 +347,7 @@ static uint32_t var_total(int op, const uint8_t *h) {
 // same three. Measured on the card (2026-11-29). Every command takes longer by the difference.
 #define TM_DVI_SHARE_BENCH  0.012
 static double tm_dvi_share(void) {
-    static const double cpc[DVI_OUTPUTS] = { 0.385, 0.358, 0.472, 0.409, 0.409, 0.46 }, v9990[DVI_OUTPUTS] = { 0.012, 0.022, 0.025, 0.087, 0.087, 0.10 };   // (1280x720: 2026-12-11)
+    static const double cpc[DVI_OUTPUTS] = { 0.387, 0.366, 0.506, 0.571, 0.571, 0.688, 0.477, 0.688 }, v9990[DVI_OUTPUTS] = { 0.012, 0.022, 0.025, 0.087, 0.087, 0.10, 0.02, 0.10 };   // (2026-12-12)
     const unsigned o = cpcvid_output < DVI_OUTPUTS ? cpcvid_output : 0;
     return cpcvid_screen ? cpc[o] : v9990[o];
 }
@@ -1840,6 +1840,7 @@ bool copro_setting_set(int item, uint8_t v) {
     case 1: if (v > 2) return false; cpcvid_shape = v; return true;
     case 2: if (v > 2) return false; cpcvid_start = v; return true;
     case 3: if (v > 1) return false; splash_wanted = v != 0; return true;
+    case 5: if (v != 50 && v != 60) return false; cpcvid_output = (uint8_t)dvi_at_rate(cpcvid_output, v); return true;
     default: return false;
     }
 }
@@ -1849,6 +1850,7 @@ int copro_setting_get(int item) {
     case 1: return cpcvid_shape;
     case 2: return cpcvid_start;
     case 3: return splash_wanted;
+    case 5: return dvi_rate(cpcvid_output);
     case 4: {
         const uint8_t *r = hal_store_read(SET_STORE);
         if (!r || memcmp(r, "UBH1", 4) != 0) return !cpcvid_output && !cpcvid_shape && !cpcvid_start && splash_wanted;

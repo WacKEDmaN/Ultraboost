@@ -1184,13 +1184,25 @@ and DMA becomes a firmware feature.
   scan-out interrupt is 8.7% of core 0 (the CPC's screen 40.9%: 26.6 us a line).
   The `SCREEN` command's output &FF keeps the one in use (as `|SCREEN,n` with no o): SPEEDWAY and
   DARK BASE send that. Output 5 is the same at 60 Hz (CEA-861 VIC 4).
+- **60 Hz, for a monitor that won't take 50** (2026-12-12): every size has one: 640x480 (1), 800x600
+  (2), 1280x720 (5; 7 with the reduced blanking, 64 MHz) and 720x576 (6; the usual PC timing, 32.7 MHz,
+  as no TV standard has it). `|GFX,60` (or `|PMODE,60`) puts both the V9990 and the HDMI output at 60,
+  the resolution as it is, and `|GFX,50` both at 50 (`dvi_at_rate`; 640x480 and 800x600 have 60 only);
+  plain `|GFX` leaves the output alone, so a program doesn't make the monitor start again. They are in
+  `|SCREEN`'s and `|CFG`'s numbers and SETUP's list too, and `|CFGSAVE` keeps the one in use. The CPC makes 50 a second always: each HDMI picture
+  shows the newest whole one, so at 60 Hz one in five is shown twice, and none is torn (`cpctest 3` on
+  the console moves a bar a byte each CPC frame, to see that).
 - **The picture's shape** (`|ASPECT,s[,1]`, `CMD_HDMI` &2B; `dvi_picture` in `dvi.h` has the sizes):
   0, 4:3 at the output's full height (the default): the V9990 at 960x720 on 1280x720, black at the
   sides, 720x576 and 800x600 all filled; 1, 16:9 at its full width: all of 1280x720, a band across a
   4:3 output; 2, every dot the same size, 640x480. Across, 960 is three dots for two (the middle one
   their mean; a 320-dot picture's dots are 3 x 3), 720 and 800 one more every 8 or 4. The CPC's screen
-  keeps its border (its 720 x 288, overscan included) and fills the height of 1280x720 too, 960 or
-  1280 wide. Only 640x480 cuts it, to the middle 640 x 240.
+  keeps its border and all of its overscan (768 x 288: 48 characters across) on every output: at 1280x720
+  it fills the height, 960 or 1280 wide, and 800x600 has room for it dot for dot. 720x576 and 640x480
+  are too small, so they show the middle of it dot for dot (720 x 288, 640 x 240: the usual screen and
+  some border), and as soon as a program's screen goes past that, all of it made to fit (at 720x576 two
+  dots in 16 made one, at 640x480 two in six and five lines for three; `dvi_cpc_fit`). Two seconds
+  after the last such frame it is dot for dot again. With shape 2 it stays dot for dot, cut.
   With `,1` the shape and the output are kept in flash and used from every start. The flash is written
   with the picture still running (about 55 ms; 240 saves in a row with no step lost): core 1 waits in
   SRAM, and the scan-out interrupt and everything it reads are in SRAM.
@@ -1214,11 +1226,12 @@ and DMA becomes a firmware feature.
   and 60). There is no 800x600 picture mode: 800x600 at 8 bits is 469 KB, more than the SRAM. Core 0 redraws it a line at a time, only while it
   changes, so a fast change can tear. 8-bit colour, and 240 lines (the 424/480-line modes lose
   every other line).
-- **The CPC's screen:** no frame buffer. Each line is drawn into one of two 720-dot line buffers in
+- **The CPC's screen:** no frame buffer. Each line is drawn into one of two line buffers in
   24-bit colour (they borrow the start of the frame buffer) in the scan-out interrupt, a pair of
-  output lines ahead, and each is sent twice: all 720 x 288 at 720x576, centred at 800x600 (40
-  dots each side, 12 lines above and below), the middle 640 x 240 at 640x480. Measured: 26 us a
-  CPC line, 14,400 a second (17,400 at 800x600).
+  output lines ahead, and each is sent twice (800x600: 16 dots of black each side, 12 lines above and
+  below). Made to fit 640x480 a CPC line can have one output line only, so there are three buffers
+  then. Measured (2026-12-12), core 0's share with the usual screen / an overscan one: 720x576 39% /
+  51%, 640x480 37% / 64%, 800x600 51% / 53%, 1280x720 at 50 Hz 57% / 59%, at 60 Hz 69% / 71%.
 - **Each output line is one DMA transfer** from a line buffer that carries its own blanking and
   syncs (the V9990's row copied in, the CPC's drawn in place), and the whole vertical blank is one
   more; two channels in ping-pong, the interrupt queuing each next one. A picture change takes
@@ -1301,11 +1314,11 @@ made them.
   that equals C4 starting the VSYNC at once; the Gate Array's mode taken 6 us into the HSYNC (or at
   its end if sooner), its 26 black lines from the VSYNC, black during the HSYNC; an ink change from
   dot 7 of the character before the one the CRTC is on (the Gate Array shows a character a
-  microsecond after the CRTC addresses it). The monitor: a line from each HSYNC, the picture 720 x
-  288 CPC dots from 15.5 characters after the HSYNC starts and 28 lines after the VSYNC starts (the
-  usual screen in the middle, 40 dots and 44 lines of border). After the frame's last line, the
+  microsecond after the CRTC addresses it). The monitor: a line from each HSYNC, the picture 768 x
+  288 CPC dots from 14 characters after the HSYNC starts (the usual HSYNC's end) and 28 lines after the
+  VSYNC starts (the usual screen in the middle, 64 dots and 44 lines of border). After the frame's last line, the
   next VSYNC's lines are black.
-- **The frame store:** each line is 46 characters (the two screen bytes, or border, or black) and
+- **The frame store:** each line is 48 characters (the two screen bytes, or border, or black) and
   the colour and mode changes made in it, to the dot; 3 frames (one being recorded, the newest,
   the one on the output: no tearing; the HDMI's 50.00 Hz against the CPC's 50.08 shows a frame
   twice every 12 s), in the V9990's frame buffer, which is lent while the CPC's screen is shown
@@ -1710,16 +1723,16 @@ B1, 256x212, 8 bits a dot as G3 R3 B2: &E0 green, &1C red, &03 blue, &FF white.
 
 | RSX | Does |
 |---|---|
-| `\|GFX[,0\|60\|50]` | A fresh start at 60 pictures a second (`\|GFX,50`: 50): the V9990 reset (P#7 SRS: every register, the command engine), then B1 with the cursors off, palette 0 black, cleared; the card's drawing state reset too (objects forgotten and stopped, models' last drawings, `\|SMAP`, viewport, a Mandelbrot being drawn; shapes, models and fonts stay defined) and the text style. `\|GFX,0` turns its display off |
+| `\|GFX[,0\|60\|50]` | A fresh start at 60 pictures a second (`\|GFX,60` and `\|GFX,50`: the V9990 and the HDMI output both at that rate): the V9990 reset (P#7 SRS: every register, the command engine), then B1 with the cursors off, palette 0 black, cleared; the card's drawing state reset too (objects forgotten and stopped, models' last drawings, `\|SMAP`, viewport, a Mandelbrot being drawn; shapes, models and fonts stay defined) and the text style. `\|GFX,0` turns its display off |
 | `\|GBUF,on` / `\|GFLIP[,0]` | V9990 double buffer on (1) or off (0) / show the page just drawn and wait until it is on screen (`,0`: do not wait; see "Drawing on the V9990 without tearing") |
 | `\|GCLS,c` | Clear to colour c |
-| `\|SCREEN,n[,o]` | What the card's HDMI output shows: n = 0 the V9990's picture, 1 the CPC's own screen (shown from power-on and after a reset); o = 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a short blanking (a slower signal), 5 1280x720 at 60 Hz; none: as it is |
+| `\|SCREEN,n[,o]` | What the card's HDMI output shows: n = 0 the V9990's picture, 1 the CPC's own screen (shown from power-on and after a reset); o = 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a short blanking (a slower signal), 5 1280x720 at 60 Hz, 6 720x576 at 60 Hz, 7 is 4 at 60 Hz; none: as it is |
 | `\|ASPECT,s[,1]` | The HDMI picture's shape: s = 0 4:3 at the full height, 1 16:9 at the full width, 2 every dot the same size; with `,1` the shape and the output are kept in the card's flash for every start |
-| `\|CFG,n,v` / `\|CFGGET,n,@v%` / `\|CFGSAVE` | The card's settings: n = 0 the HDMI output (0-5), 1 the shape, 2 what HDMI shows after power-on and a reset (0 the V9990, 1 the CPC, 2 the CPC but the V9990 while a program has it on), 3 the start-up logo. `\|CFGSAVE` keeps them in flash; `\|CFGGET,4` says 1 when they all are (`CMD_CONFIG` &2C, `CMD_CONFIG_GET` &2D) |
+| `\|CFG,n,v` / `\|CFGGET,n,@v%` / `\|CFGSAVE` | The card's settings: n = 0 the HDMI output (0-7), 1 the shape, 2 what HDMI shows after power-on and a reset (0 the V9990, 1 the CPC, 2 the CPC but the V9990 while a program has it on), 3 the start-up logo. `\|CFGSAVE` keeps them in flash; `\|CFGGET,4` says 1 when they all are (`CMD_CONFIG` &2C, `CMD_CONFIG_GET` &2D) |
 | `\|WAITKEY[,@k%]` | Wait for a key (was `CALL &BB18`) |
 | `\|VSYNC[,n]` | Wait for the CPC screen's flyback, n times (was `CALL &BD19`) |
 | `\|INKS` / `\|RESET` | The CPC's usual colours (was `CALL &BC02`) / start the CPC again (was `CALL 0`) |
-| `\|MCRUN,"name"` | Load a machine code file where it was saved from, run it, and come back (was `LOAD` and `CALL &8000`); `MEMORY` below it first. On a 464 `A$="NAME":\|MCRUN,@A$` |
+| `\|MCRUN,"name"` | Load a machine code file where it was saved from, run it with the ROMs off (as `CALL` does: it can read the screen), and come back; `MEMORY` below it first. On a 464 `A$="NAME":\|MCRUN,@A$` |
 | `\|VREG,r,v[,v2...]` / `\|VGET,r,@v%` | V9990 registers from r on / what one holds (were `OUT &FF64`, `OUT &FF63`, `INP(&FF63)`); 32 and up wait for its command running |
 | `\|VPAL,n,r,g,b` | A V9990 palette entry, 0-31 each (was `OUT &FF61`) |
 | `\|VPOKE,bank,offset,v` / `\|VPEEK,bank,offset,@v%` | A byte of the V9990's memory, at bank x 65536 + offset (was `&FF60`) |

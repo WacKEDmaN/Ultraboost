@@ -183,6 +183,7 @@ MC_WAIT_FLYBACK equ &BD19
 TXT_GET_MATRIX  equ &BBA5       ; A = character -> HL = its 8 bytes (maybe in the lower ROM)
 KL_L_ROM_ENABLE equ &B906       ; out A = the ROM state before
 KL_ROM_RESTORE  equ &B90C       ; A = a ROM state
+KL_FAR_PCHL     equ &001B       ; calls HL with the ROMs as C says (&FF: both off), then as they were
 
 P_ROM_NUM   equ &FF50
 P_ROM_LO    equ &FF51
@@ -1014,7 +1015,8 @@ rsx_gtri:    ld de,C_TRI_FLAT*256+7
 ;; What the card's HDMI output shows: n = 0 the V9990's picture, 1 the CPC's own screen (rebuilt
 ;; from the CPC's writes: modes 0-2, overscan, the Plus's 4096 colours). o = 0 720x576 at 50 Hz
 ;; (the default), 1 640x480 at 60 Hz (for a monitor that won't take 576 lines), 2 800x600 at 60 Hz,
-;; 3 1280x720 at 50 Hz (the V9990's picture fills it), 4 the same with a short blanking.
+;; 3 1280x720 at 50 Hz (the V9990's picture fills it), 4 the same with a short blanking,
+;; 5 1280x720 and 6 720x576 at 60 Hz (for a monitor that won't take 50), 7 is 4 at 60 Hz.
 rsx_screen:
         ld e,&FF                ; o: none given, the one in use stays
         cp 2
@@ -1039,7 +1041,7 @@ scr_n:  ld a,(ix+1)
         ld a,e
         inc a
         jr z,scr_send
-        cp 7                    ; o: 0-5
+        cp 9                    ; o: 0-7
         jp nc,err_arg
 scr_send:
         ld a,C_SCREEN
@@ -1082,7 +1084,7 @@ asp_s:  ld a,(ix+1)
         jr hd_send
 
 ;; ---------------------------------------------------------------- the card's settings
-;; |CFG,n,v: setting n now v: 0 the HDMI output (0-5), 1 its shape (|ASPECT), 2 what it shows after
+;; |CFG,n,v: setting n now v: 0 the HDMI output (0-7), 1 its shape (|ASPECT), 2 what it shows after
 ;; power-on and a reset (0 the V9990, 1 the CPC, 2 the CPC but the V9990 while it is on), 3 the start-up logo (0, 1)
 ;; |CFGGET,n,@v%: what it is (n = 4: 1 when all are as kept). |CFGSAVE: keep them all in flash
 rsx_cfg:
@@ -1377,11 +1379,11 @@ rsx_mcrun:
         or l
         jr nz,mc_go
         ex de,hl                ; (no entry: its start)
-mc_go:  xor a
-        call jp_hl
+mc_go:  ld c,&FF                ; both ROMs off while it runs, as BASIC's CALL has them: a program that
+        xor a                   ; reads the screen (XOR) must not find this ROM there
+        call KL_FAR_PCHL
 mc_bad: pop iy
         ret
-jp_hl:  jp (hl)
 
 ;; |RTRACE,w,rays,step: the raytraced scene drawn on 1 the V9990, 2 the canvas, 3 both; rays a dot
 ;; (1-8); step 1 each dot, 4 a quick look. It draws while the program goes on.
@@ -1476,12 +1478,12 @@ rsx_gfx:
         jp nz,err_arg
         ld a,(ix+0)
         cp 60
-        jr z,gfx_on
+        jr z,gfx_rate
         cp 16                   ; |GFX,16: B1 at 16 bits a dot (BD16: 32768 colours)
         jr z,gfx_on16
         ld d,&08                ; |GFX,50: PAL
         cp 50
-        jr z,gfx_on
+        jr z,gfx_rate
         or a
         jp nz,err_arg
         ld hl,gfx_off_regs      ; |GFX,0: display off
@@ -1490,6 +1492,8 @@ gfx_on16:
         ld d,0
         ld hl,gfx16_regs
         jr gfx_on_hl
+gfx_rate:                       ; a rate asked for: the HDMI output's too
+        call set_rate
 gfx_on:                         ; D = R#7 (&08 50 Hz, 0 60 Hz)
         ld hl,gfx_on_regs
 gfx_on_hl:
@@ -1558,14 +1562,24 @@ hz_param:
         jr nz,hz_arg
         ld a,(ix+0)
         cp 60
-        ret z
+        jr z,set_rate
         ld d,&08                ; 50
         cp 50
-        ret z
+        jr z,set_rate
 hz_arg: pop hl
         jp err_arg
 hz_bad: pop hl
         jp err_params
+
+;; set_rate: the HDMI output at A = 50 or 60 pictures a second too, its size as it is. Keeps DE
+set_rate:
+        push de
+        ld d,5                  ; (the setting: the rate)
+        ld e,a
+        ld a,C_CONFIG
+        call hd_send
+        pop de
+        ret
 
 ;; |GFLIP: the hidden page shown, and wait (BUSY) until the picture has it. |GFLIP,0: the
 ;; same, but back at once (the card still holds what follows until the page is shown; for a

@@ -4,6 +4,7 @@
 // at a time in the scan-out interrupt; 720 x 576, centred at 800x600, its middle at 640x480). Core 0 draws the V9990's frame buffer a line at a time
 // (dvi_render_step), at its own pace: the picture can tear.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #include "ub_port.h"
 
@@ -15,7 +16,15 @@ UB_EXTERN_C_BEGIN
 // picture twice across and three times down: all of it), 4 the same with a short blanking (267 MHz,
 // not 372, on clk_hstx: for wiring that won't carry 3; not every monitor takes it)
 // 5 1280x720 at 60 Hz (CEA-861 VIC 4: the same clock as 3, what most monitors know best)
-#define DVI_OUTPUTS   6
+// 6 720x576 at 60 Hz (the usual PC timing: no TV standard has it), 7 is 4 at 60 Hz
+#define DVI_OUTPUTS   8
+static inline int dvi_size(int o) { return o == 6 ? 0 : o > 3 ? 3 : o; }   // the output whose size it has: 0 720x576, 1 640x480, 2 800x600, 3 1280x720
+static inline int dvi_rate(int o) { return o == 0 || o == 3 || o == 4 ? 50 : 60; }
+// The same picture at another rate, hz 50 or 60 (|GFX,50 and |GFX,60); 640x480 and 800x600 have 60 only
+static inline int dvi_at_rate(int o, int hz) {
+    if (dvi_rate(o) == hz || o == 1 || o == 2) return o;
+    return o == 0 ? 6 : o == 3 ? 5 : o == 4 ? 7 : o == 5 ? 3 : o == 6 ? 0 : 4;
+}
 
 // The V9990's picture (640 x 240 dots, a 4:3 picture) on output o in shape s (|ASPECT): its size there,
 // centred in black. 4:3: all the height, at 1280x720 960 x 720 (black at the sides). 16:9: all the
@@ -23,15 +32,21 @@ UB_EXTERN_C_BEGIN
 // Across, 960 is three dots for two (the middle one their mean: a 320-dot picture's are 3 wide), 720 and
 // 800 a dot more every 8 or 4. (The emulator draws by this too.)
 static inline void dvi_picture(int o, int s, int *w, int *h) {
+    o = dvi_size(o);
     static const unsigned short size[3][2][2] = { { { 720, 576 }, { 720, 432 } }, { { 640, 480 }, { 640, 360 } }, { { 800, 600 }, { 800, 450 } } };
     if (s == 2) { *w = 640; *h = 480; }
     else if (o >= 3) { *w = s == 1 ? 1280 : 960; *h = 720; }
     else { *w = size[o][s][0]; *h = size[o][s][1]; }
 }
-// The CPC's screen with its border (cpcvid.h: 720 x 288, all a monitor shows: overscan too) is 4:3
-// already and sent dot for dot, each line twice; but at 1280x720 the whole of it fills the height (five
-// lines for two), 960 (shape 0: four dots for three) or 1280 (shape 1: 16 for 9) across
-static inline int dvi_cpc_width(int o, int s) { return o >= 3 && s != 2 ? (s == 1 ? 1280 : 960) : 0; }
+// The CPC's screen with its border (cpcvid.h: 768 x 288, full overscan) is sent dot for dot, each
+// line twice; but at 1280x720 the whole of it fills the height (five lines for two), 960 (shape 0:
+// five dots for four) or 1280 (shape 1: five for three) across
+static inline int dvi_cpc_width(int o, int s) { return dvi_size(o) == 3 && s != 2 ? (s == 1 ? 1280 : 960) : 0; }
+// Two outputs are too small for that. They show the middle of it, dot for dot (720 x 288, 640 x 240:
+// the usual screen and some border), until the screen is in the rest too (an overscan one,
+// cpcvid_edges): then all of it, at 720x576 15 dots for 16, at 640x480 five for six and five lines
+// for three. Shape 2 (exact dots) keeps to the middle.
+static inline bool dvi_cpc_fit(int o, int s, unsigned edges) { o = dvi_size(o); return s != 2 && (o == 0 ? edges & 1 : o == 1 ? edges & 2 : 0) != 0; }
 
 extern volatile bool dvi_hold;          // no change of output, shape or kind now (their code is in flash, which is being written: hal_pico.c)
 void dvi_init(void);                    // core 0; clk_hstx from the USB PLL (USB elsewhere)

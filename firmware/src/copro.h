@@ -284,14 +284,15 @@ UB_EXTERN_C_BEGIN
 #define CMD_HDMI            0x2B    // shape(1) keep(1): the picture's shape on the output: 0 4:3, 1 16:9, 2 exact
                                     // dots (dvi.h), &FF as it is; keep 1: this shape and the output now are
                                     // kept in flash, for every start from now on (OVF: not written)
-// The card's settings: item 0 the HDMI output (0-5), 1 the picture's shape (0-2), 2 what it shows after
-// power-on and a reset (0 the V9990, 1 the CPC's screen, 2 the CPC's but the V9990 while its display is on), 3 the start-up logo (0 off, 1 on)
+// The card's settings: item 0 the HDMI output (0-7), 1 the picture's shape (0-2), 2 what it shows after
+// power-on and a reset (0 the V9990, 1 the CPC's screen, 2 the CPC's but the V9990 while its display is on), 3 the start-up logo (0 off, 1 on),
+// 5 the output's rate (50 or 60: the same picture at that rate, where there is one: |GFX,60)
 #define CMD_CONFIG          0x2C    // item(1) value(1): set now; item &FF: all of them kept in flash (OVF: no such setting; not written)
 #define CMD_CONFIG_GET      0x2D    // item(1) -> value(1); item 4: 1 when the settings now are the ones kept
 #define CMD_GFX_GET         0x2E    // x(2) y(2) -> the V9990's dot there (2; 0 outside the picture)
 #define CMD_RT_PROGRESS     0x2F    // -> rows done (2, signed: -1 finished), seconds so far (a BASIC real, 5)
 #define CMD_SCREEN          0x15    // screen(1) output(1): the HDMI output shows 0 the V9990, 1 the CPC's
-                                    // own screen; output 0-4 (dvi.h: 0 720x576 50 Hz ... 3 1280x720),
+                                    // own screen; output 0-7 (dvi.h: 0 720x576 50 Hz ... 3 1280x720),
                                     // &FF the one in use (a game leaves the monitor's choice alone)
 #define VM_VADD     1               // a b -> d: a + b
 #define VM_VSUB     2               // a b -> d: a - b

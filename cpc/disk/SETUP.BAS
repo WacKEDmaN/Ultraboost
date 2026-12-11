@@ -1,5 +1,5 @@
 10 ' The card's settings: HDMI resolution, picture shape, what shows at the start, the logo. S keeps them in the card
-20 DEFINT A-Z:DIM V(3),M(3),N$(3),T$(3,5):|INKS:MODE 1
+20 DEFINT A-Z:DIM V(3),M(3),N$(3),T$(3,7):|INKS:MODE 1
 30 RESTORE 900:FOR I=0 TO 3:READ N$(I),M(I):FOR J=0 TO M(I):READ T$(I,J):NEXT:NEXT
 40 X=0:FOR I=0 TO 3:|CFGGET,I,@X:V(I)=X:NEXT
 50 |GFX:GOSUB 700:H=MIN(V(2),1):|SCREEN,H:C=0
@@ -16,7 +16,7 @@
 180 GOTO 110
 300 ' another resolution: back to the old one after 10 seconds, in case the monitor can't show it
 310 O=V(0)
-320 V(0)=(V(0)+D+6) MOD 6:|CFG,0,V(0):GOSUB 600:LOCATE 1,21:PEN 2:PRINT "Can you see it on the HDMI monitor?":PRINT "ENTER: yes. Or it goes back in    s":PEN 1:E!=TIME+3000
+320 V(0)=(V(0)+D+8) MOD 8:|CFG,0,V(0):GOSUB 600:LOCATE 1,21:PEN 2:PRINT "Can you see it on the HDMI monitor?":PRINT "ENTER: yes. Or it goes back in    s":PEN 1:E!=TIME+3000
 330 LOCATE 32,22:PRINT USING "##";MAX(0,(E!-TIME)/300);:K$=INKEY$:IF K$="" THEN IF TIME<E! THEN 330 ELSE 360
 340 GOSUB 500:IF K=242 OR K=243 THEN D=(K-242)*2-1:GOTO 320
 350 IF K=13 THEN 370
@@ -36,7 +36,7 @@
 720 |GLINE,128,10,128,202,&49:|GLINE,10,106,246,106,&49
 730 FOR I=0 TO 7:|GBOX,64+I*16,122,16,16,I*36+INT(I/2):NEXT
 740 A$="ULTRABOOST":|TSTYLE,0,1:|GTEXT,88,84,&FF,@A$:A$="ROUND ON YOUR TV?":|GTEXT,60,150,&FF,@A$:RETURN
-900 DATA "Resolution",5,"720x576 at 50 Hz","640x480 at 60 Hz","800x600 at 60 Hz","1280x720 at 50 Hz","1280x720 50 Hz, slow","1280x720 at 60 Hz"
+900 DATA "Resolution",7,"720x576 at 50 Hz","640x480 at 60 Hz","800x600 at 60 Hz","1280x720 at 50 Hz","1280x720 50 Hz, slow","1280x720 at 60 Hz","720x576 at 60 Hz","1280x720 60 Hz, slow"
 910 DATA "Shape",2,"4:3, full height","16:9, full width","exact dots, sharpest"
 920 DATA "HDMI starts as",2,"the V9990","the CPC's screen","CPC, V9990 when used"
 930 DATA "Start-up logo",1,"off","on"

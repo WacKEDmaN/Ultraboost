@@ -40,7 +40,7 @@ Example: |ROMNEW,20:|ROMPOKE,20,0,1
 The card stops serving ROM n.
 @SCREEN
 |SCREEN,n[,o]
-What the card's HDMI output shows: n = 0 the V9990's picture, 1 the CPC's own screen (rebuilt from the CPC's writes: modes 0-2, overscan, a Plus's 4096 colours). o = the output: 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a slower signal, 5 1280x720 at 60 Hz. With no o it stays as it is. |ASPECT sets the picture's shape.
+What the card's HDMI output shows: n = 0 the V9990's picture, 1 the CPC's own screen (rebuilt from the CPC's writes: modes 0-2, overscan, a Plus's 4096 colours). o = the output: 0 720x576 at 50 Hz, 1 640x480 at 60 Hz, 2 800x600 at 60 Hz, 3 1280x720 at 50 Hz, 4 the same with a slower signal, 5 1280x720 at 60 Hz, 6 720x576 at 60 Hz, 7 is 4 at 60 Hz. With no o it stays as it is. |GFX,60 and |GFX,50 change only the rate. |ASPECT sets the picture's shape.
 Example: |SCREEN,1,0
 @ASPECT
 |ASPECT,s[,1]
@@ -48,11 +48,11 @@ The HDMI picture's shape: s = 0 4:3 at the full height (black at the sides of a 
 Example: |SCREEN,0,5:|ASPECT,0,1
 @CFG
 |CFG,n,v
-Changes one of the card's settings now: n = 0 the HDMI output (0-5, as |SCREEN's o), 1 the picture's shape (0-2, as |ASPECT), 2 what HDMI shows after power-on and a reset (0 the V9990, 1 the CPC's screen, 2 the CPC's but the V9990 whenever a program turns it on), 3 the start-up logo (0 off, 1 on). |CFGSAVE keeps them. RUN"SETUP" on the disc does it all from a menu.
+Changes one of the card's settings now: n = 0 the HDMI output (0-7, as |SCREEN's o), 1 the picture's shape (0-2, as |ASPECT), 2 what HDMI shows after power-on and a reset (0 the V9990, 1 the CPC's screen, 2 the CPC's but the V9990 whenever a program turns it on), 3 the start-up logo (0 off, 1 on). |CFGSAVE keeps them. RUN"SETUP" on the disc does it all from a menu.
 Example: |CFG,0,5:|CFG,2,1:|CFGSAVE
 @CFGGET
 |CFGGET,n,@v%
-v% = setting n as it is now (see |CFG). n = 4: 1 when all of them are as kept in the card, else 0.
+v% = setting n as it is now (see |CFG). n = 4: 1 when all of them are as kept in the card, else 0. n = 5: the HDMI output's rate, 50 or 60.
 Example: V%=0:|CFGGET,0,@V%:PRINT V%
 @CFGSAVE
 |CFGSAVE
@@ -100,7 +100,7 @@ A byte into the V9990's memory, at bank x 65536 + offset (bank 0-7). Give an off
 v% = a byte of the V9990's memory.
 @GFX
 |GFX[,60|50|0]
-A fresh start: the V9990 reset, then B1 (256 x 212, a byte a dot) at 60 pictures a second (|GFX,50: 50), cleared to black; the card's drawing state reset (objects stopped, viewport, text style). Shapes, models and fonts stay defined. |GFX,0 turns the picture off.
+A fresh start: the V9990 reset, then B1 (256 x 212, a byte a dot) at 60 pictures a second, cleared to black; |GFX,60 and |GFX,50 set that rate and send the monitor the same one, at the resolution in use (640x480 and 800x600 are always 60), plain |GFX leaves the monitor's alone; the card's drawing state reset (objects stopped, viewport, text style). Shapes, models and fonts stay defined. |GFX,0 turns the picture off.
 Example: |GFX:|GCLS,&03
 @GVIEW
 |GVIEW,x,y,w,h
@@ -217,7 +217,7 @@ r = 1 when objects a and b overlap, else 0.
 = P1: tiles and hardware sprites
 @PMODE
 |PMODE[,50|60]
-The V9990 in P1: two layers of 64 x 64 cells of 8 x 8 patterns that the chip scrolls, and 125 hardware sprites of 16 x 16. Patterns come from shapes (|PSHAPE, |HSHAPE) or the font (|PTEXT).
+The V9990 in P1 (with 50 or 60: the monitor's rate too, as |GFX): two layers of 64 x 64 cells of 8 x 8 patterns that the chip scrolls, and 125 hardware sprites of 16 x 16. Patterns come from shapes (|PSHAPE, |HSHAPE) or the font (|PTEXT).
 @PSHAPE
 |PSHAPE,layer,first,shape
 Shape (|SDEF/|SROW) cut into 8 x 8 patterns first, first+1 ... row by row, for layer 0 or 1.
